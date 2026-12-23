@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright (c) 2026 Kayode Okosi. Licensed under the MIT License - see LICENSE.
-# Tells the Agents Hub this project's public link, so it shows under the hub's "Push to GitHub" button.
+# Tells the Agents Hub this project's public link, so it shows under the hub's "Project code" button.
 # deploy-swarm.sh runs it with "setup" (saves the settings, adds a 5-minute cron job); cron then reports again whenever the link or the state changes
 # (the free trycloudflare.com link changes when the tunnel restarts). Needs HUB_URL, HUB_AGENT and HUB_DEPLOY_TOKEN; without them it does nothing.
 set -uo pipefail

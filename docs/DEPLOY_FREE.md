@@ -25,15 +25,63 @@ flowchart LR
 | **Play with Docker** (labs.play-with-docker.com) | free | trying Swarm | Sessions end after 4 hours. |
 | Cloudflare Containers | $5/month Workers Paid plan | - | Not Docker Swarm, and not on the free plan. **The free Cloudflare plan cannot run these containers**; here it provides the tunnel, the link, HTTPS and protection. |
 
+## One-click deploy from the Agents Hub (recommended)
+
+On the project's page in the hub, open **Project code** (or the superadmin's private button **Deploy it free (Azure + Aiven + Cloudflare)**, which opens the same panel). The panel has three parts: **1. Files** (Preview files, Download zip), **2. GitHub repository** (name, private or public, licence, token) and **3. Host it**. With **Deploy it free after pushing** ticked (superadmin only), **Push & deploy** does everything; unticked, the button only pushes the code:
+
+1. Creates (or updates) this GitHub repository with the Docker Swarm stack, the Cloudflare Tunnel files, the deploy scripts and these docs.
+2. Fills in every GitHub secret from the hub's **Control room > deploy settings**: `SWARM_HOST`, `SWARM_USER`, `SWARM_SSH_KEY`, `DATABASE_ADMIN_URL` and this project's own `EXTERNAL_DATABASE_URL`, `LLM_API_KEY`, `GRAFANA_PASSWORD`, `SEARCH_URL`, `STREAM_URL`, a fresh `DOCS_TOKEN` and `HUB_DEPLOY_TOKEN`; and the variables `SMALL_SERVER` and `AUTO_DEPLOY`.
+3. GitHub runs **ci**: tests, then the app image for Intel and Arm (about 10 minutes).
+4. When ci passes, **deploy** starts by itself (because `AUTO_DEPLOY` = `true`): it copies the stack to the server, creates this project's database on the shared PostgreSQL server, starts the services and the Cloudflare tunnel (about 3 minutes).
+5. The server reports its public link to the hub, which shows it under the hub's **Project code** button, and re-checks it every 5 minutes.
+
+The panel follows each stage (pushed, building, deploying, live) and, if a stage fails, says which one and why. Every later push deploys again by itself. To stop automatic deploys, delete the `AUTO_DEPLOY` variable (Settings > Secrets and variables > Actions > Variables).
+
+### One-time setup (shared by every project)
+
+| Once | Where | What |
+|---|---|---|
+| Azure VM + Docker Swarm | Azure Cloud Shell: `scripts/azure-create.sh`, then `scripts/setup-free-vm.sh` on the VM | One free VM runs every hosted project, each as its own stack |
+| Azure Database for PostgreSQL | created by `azure-create.sh` (B1ms, pgvector allowed) | Each project gets its own database on it, created by its first deploy |
+| Aiven OpenSearch + Valkey (free plans) | console.aiven.io > Create service | Search (replaces Elasticsearch) and events (replace Kafka); each project uses its own index and stream |
+| OpenRouter key | openrouter.ai > Keys | AI answers (replaces vLLM) |
+| Deploy settings | hub > Control room > deploy settings | Enter the values above once; they are stored encrypted |
+| GitHub token | github.com > Settings > Developer settings > Tokens (classic): `repo` + `workflow` | Typed in the panel for each push, never stored |
+
+### What is running
+
+| Service | Where | Notes |
+|---|---|---|
+| `multi-omics-insight-platform_app` | Docker Swarm on the VM | AI answers through OpenRouter (vLLM needs a GPU) · `/health`, `/docs`, `/search` |
+| `multi-omics-insight-platform_worker` | Docker Swarm on the VM | only with `STREAM_URL`: reads the Valkey event stream |
+| `multi-omics-insight-platform_prometheus`, `_grafana` | Docker Swarm on the VM | metrics and dashboards (`MONITORING_REPLICAS` = `0` to leave out) |
+| `multi-omics-insight-platform_tunnel` | Docker Swarm on the VM | the public HTTPS link through Cloudflare |
+| database `multi_omics_insight_platform` | Azure PostgreSQL | pgvector table created on the first deploy |
+
+### Checks and fixes
+
+| You see | Meaning | Fix |
+|---|---|---|
+| Panel: "Missing in Control room > deploy settings" | A shared value is not saved | Fill it in once in the Control room |
+| Panel stops at "Building" with "tests failed" or "image failed" | ci failed | GitHub > Actions > ci > the red step |
+| "Deploy failed while connecting to the server" | Wrong `SWARM_HOST` or SSH key | Correct them in deploy settings, Push & deploy again |
+| "Could not create the database" | Database link or firewall | In deploy settings, write symbols in the password in code (@ as %40); the server must allow the VM's IP |
+| Live, but the link does not open | The temporary link changed | Wait 5 minutes (the hub refreshes it), or use a named tunnel for a fixed link |
+| `/health` shows `search: vector-store` | `SEARCH_URL` missing | Add the Aiven OpenSearch Service URI in deploy settings |
+
+## Manual deploy (reference)
+
+The steps the one-click deploy performs, for doing them by hand or on another server.
+
 ## Azure (free services)
 
-1. **Repository.** Push it from the hub (Push to GitHub); the ci workflow publishes the image.
+1. **Repository.** Push it from the hub (Project code > Push to GitHub); the ci workflow publishes the image.
 2. **Create the resources.** Open Azure Cloud Shell (the `>_` icon in the portal), upload `scripts/azure-create.sh` and run `DB_PASSWORD='Long-Random-Pass-123' bash azure-create.sh uksouth`. For your first project it creates the shared VM and PostgreSQL server (with pgvector allowed); for later projects it reuses them and only adds a database. It prints every value you need. If the VM size is not offered in that region, try another region or `VM_SIZE=Standard_B2pts_v2` (ARM, also in the free list).
 3. **Set up the VM (first project only).** `ssh azureuser@<ip>`, upload `scripts/setup-free-vm.sh`, run `bash setup-free-vm.sh` twice. It also adds swap, which a 1 GB VM needs.
 4. **Search and events (optional, free on Aiven).** At console.aiven.io create (once, shared by all projects) a free **OpenSearch** service and a free **Valkey** service. Copy each one's *Service URI* from its Overview page: OpenSearch looks like `https://avnadmin:…@….aivencloud.com:12345`, Valkey like `rediss://default:…@….aivencloud.com:12345`. Each project uses its own index (`multi-omics-insight-platform`) and stream (`multi-omics-insight-platform:events`), so they never mix.
 5. **GitHub.** Secrets: `SWARM_HOST`, `SWARM_USER` (`azureuser`), `SWARM_SSH_KEY`, `EXTERNAL_DATABASE_URL` (printed by the script), `LLM_API_KEY`, `GRAFANA_PASSWORD`, `DOCS_TOKEN` (any long random text: it lets `make seed` add documents), and if you made them `SEARCH_URL` and `STREAM_URL`. Variable: `SMALL_SERVER` = `1`. With `SEARCH_URL` set no Elasticsearch container runs; with `STREAM_URL` set no Kafka container runs and a small `worker` service reads the stream instead.
 6. **Deploy.** Actions > deploy > Run workflow. The database table is created on the first run, and the run summary shows the public Cloudflare link.
-6b. **Live link in the hub.** After each deploy the server reports its public link to the Agents Hub, and re-checks it every 5 minutes, so the current link shows under the hub's **Push to GitHub** button. Pushing from the hub sets this up (it adds the `HUB_DEPLOY_TOKEN` secret). For a fixed link, add the secret `PUBLIC_URL` (e.g. `https://multi-omics-insight-platform.your-domain.com`) next to `CLOUDFLARE_TUNNEL_TOKEN`.
+6b. **Live link in the hub.** After each deploy the server reports its public link to the Agents Hub, and re-checks it every 5 minutes, so the current link shows under the hub's **Project code** button. Pushing from the hub sets this up (it adds the `HUB_DEPLOY_TOKEN` secret). For a fixed link, add the secret `PUBLIC_URL` (e.g. `https://multi-omics-insight-platform.your-domain.com`) next to `CLOUDFLARE_TUNNEL_TOKEN`.
 7. **Check.** Open `<link>/health`: it lists `search` (`opensearch` or `vector-store`) and `events` (`valkey-stream` or `off`). Add a document (`make seed`, or `POST /documents`), then try `<link>/search?q=…`. On the VM: `docker service logs multi-omics-insight-platform_worker` shows each event the worker handled.
 8. **Watch the cost.** Keep to one VM of each free size and the one B1ms server; check Cost Management in the portal.
 
@@ -69,7 +117,7 @@ Only the projects you deploy are hosted: nothing runs until you press **Run work
 
 ## Other servers (Oracle Cloud, your laptop)
 
-1. **Repository.** Push it from the hub (Push to GitHub). The ci workflow tests it and publishes the image to GitHub Packages (`ghcr.io/kayodekosi/multi-omics-insight-platform`).
+1. **Repository.** Push it from the hub (Project code > Push to GitHub). The ci workflow tests it and publishes the image to GitHub Packages (`ghcr.io/kayodekosi/multi-omics-insight-platform`).
 2. **Server.** Create an Oracle Cloud Always Free VM: shape *VM.Standard.A1.Flex* (2 cores, 12 GB is plenty), image *Ubuntu 24.04*, and save the SSH key it offers. Keep only SSH open: the tunnel needs no open ports.
 3. **Set it up.** Connect (`ssh -i key.pem ubuntu@<server-ip>`), copy `scripts/setup-free-vm.sh` there and run `bash setup-free-vm.sh` twice (the first run installs Docker).
 4. **Secrets.** On GitHub: Settings > Secrets and variables > Actions > New repository secret. Add `SWARM_HOST` (server IP), `SWARM_USER` (`ubuntu`), `SWARM_SSH_KEY` (the whole private key file), `LLM_API_KEY`, `POSTGRES_PASSWORD`, `GRAFANA_PASSWORD`. Free servers have no GPU, so also add `LLM_BASE_URL` = `https://openrouter.ai/api/v1` and `LLM_MODEL` (for example `openai/gpt-4o-mini`); the vLLM service is set to 0 replicas.
