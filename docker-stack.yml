@@ -1,19 +1,20 @@
 # Copyright (c) 2026 Kayode Okosi. Licensed under the MIT License - see LICENSE.
-# Docker Swarm stack: ./scripts/deploy-swarm.sh   (or: docker stack deploy -c docker-stack.yml multi-omics-insight-platform)
+# Docker Swarm stack: ./scripts/deploy-swarm.sh   (it creates the per-project secrets <stack>_..., then runs docker stack deploy)
+# Several projects can share one swarm: each is its own stack with its own networks, volumes and secrets, and nothing publishes ports here
+# (the Cloudflare tunnel gives the public link; deploy/ports.yml publishes ports when PUBLISH_PORTS=1).
 version: "3.8"
 services:
   app:
-    image: ghcr.io/your-github-user/multi-omics-insight-platform:latest
+    image: ghcr.io/kayodekosi/multi-omics-insight-platform:latest
     environment:
       - DATABASE_URL_FILE=/run/secrets/database_url
-      - LLM_BASE_URL=http://vllm:8000/v1
-      - LLM_MODEL=Qwen/Qwen2.5-7B-Instruct
+      - LLM_BASE_URL=${LLM_BASE_URL:-http://vllm:8000/v1}
+      - LLM_MODEL=${LLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}
       - STRICT_GROUNDING=true
-    secrets: [llm_api_key, database_url, docs_token]
-    ports: ["8000:8000"]
+    secrets: [llm_api_key, database_url, docs_token, search_url, stream_url]
     networks: [frontend, backend]
     deploy:
-      replicas: 2
+      replicas: ${APP_REPLICAS:-2}
       update_config: {parallelism: 1, delay: 10s, order: start-first, failure_action: rollback}
       rollback_config: {parallelism: 1, order: stop-first}
       restart_policy: {condition: on-failure, max_attempts: 5}
@@ -32,7 +33,7 @@ services:
     volumes: [pgdata:/var/lib/postgresql/data]
     networks: [backend]
     deploy:
-      replicas: 1
+      replicas: ${DB_REPLICAS:-1}   # 0 when the database is a managed service (EXTERNAL_DATABASE_URL, e.g. Azure Database for PostgreSQL)
       placement:
         constraints: [node.labels.db == true]
   prometheus:
@@ -40,8 +41,9 @@ services:
     configs:
       - source: prometheus
         target: /etc/prometheus/prometheus.yml
-    ports: ["9090:9090"]
     networks: [backend]
+    deploy:
+      replicas: ${MONITORING_REPLICAS:-1}
   grafana:
     image: grafana/grafana:11.3.1
     environment:
@@ -54,8 +56,17 @@ services:
         target: /etc/grafana/provisioning/dashboards/dashboards.yml
       - source: grafana_dashboard
         target: /var/lib/grafana/dashboards/app.json
-    ports: ["3000:3000"]
     networks: [backend]
+    deploy:
+      replicas: ${MONITORING_REPLICAS:-1}
+  worker:
+    image: ghcr.io/kayodekosi/multi-omics-insight-platform:latest
+    command: python -m worker.consumer
+    secrets: [stream_url]
+    networks: [frontend]
+    deploy:
+      replicas: ${WORKER_REPLICAS:-0}   # 1 when STREAM_URL is set (events on a Valkey stream)
+      restart_policy: {condition: on-failure, delay: 10s}
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
     environment:
@@ -65,6 +76,7 @@ services:
     volumes: [esdata:/usr/share/elasticsearch/data]
     networks: [backend]
     deploy:
+      replicas: ${ES_REPLICAS:-1}   # 0 when SEARCH_URL points to a search service (Aiven OpenSearch)
       placement:
         constraints: [node.labels.db == true]
   vllm:
@@ -72,7 +84,7 @@ services:
     command: --model Qwen/Qwen2.5-7B-Instruct --max-model-len 8192
     networks: [frontend, backend]   # frontend gives it internet access to download the model
     deploy:
-      replicas: 1
+      replicas: ${VLLM_REPLICAS:-1}   # 0 on a server without a GPU (free hosting)
       placement:
         constraints: [node.labels.gpu == true]
   otel-collector:
@@ -85,11 +97,13 @@ volumes:
   pgdata: {}
   esdata: {}
 secrets:
-  llm_api_key: {external: true}
-  postgres_password: {external: true}
-  database_url: {external: true}
-  docs_token: {external: true}
-  grafana_password: {external: true}
+  llm_api_key: {external: true, name: "${LLM_API_KEY_SECRET:-multi-omics-insight-platform_llm_api_key}"}
+  postgres_password: {external: true, name: "${POSTGRES_PASSWORD_SECRET:-multi-omics-insight-platform_postgres_password}"}
+  database_url: {external: true, name: "${DATABASE_URL_SECRET:-multi-omics-insight-platform_database_url}"}
+  docs_token: {external: true, name: "${DOCS_TOKEN_SECRET:-multi-omics-insight-platform_docs_token}"}
+  grafana_password: {external: true, name: "${GRAFANA_PASSWORD_SECRET:-multi-omics-insight-platform_grafana_password}"}
+  search_url: {external: true, name: "${SEARCH_URL_SECRET:-multi-omics-insight-platform_search_url}"}
+  stream_url: {external: true, name: "${STREAM_URL_SECRET:-multi-omics-insight-platform_stream_url}"}
 configs:
   db_init: {file: ./db/init.sql}
   prometheus: {file: ./monitoring/prometheus.yml}

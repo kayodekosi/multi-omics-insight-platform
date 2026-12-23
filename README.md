@@ -76,10 +76,15 @@ export LLM_API_KEY=... POSTGRES_PASSWORD=... GRAFANA_PASSWORD=...
 
 The stack runs 2 API replicas with rolling, start-first updates, keeps passwords in Swarm secrets, and pins the database to a node labelled `db=true`. See [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
+## Free deployment (Docker Swarm + Cloudflare Tunnel)
+
+Run the stack on a free server (Azure free services with Azure PostgreSQL, Oracle Cloud Always Free, or your own laptop) and publish it through a free Cloudflare Tunnel: create the Azure resources with `scripts/azure-create.sh` (or set up any Ubuntu server with `scripts/setup-free-vm.sh`), add the secrets, then run **Actions > deploy**. Step by step: [docs/DEPLOY_FREE.md](docs/DEPLOY_FREE.md).
+
 ## Repository layout
 
 ```
-app/                FastAPI service (API, guardrails, retrieval, LLM client, metrics)
+app/                FastAPI service (API, guardrails, retrieval, search, events, LLM client, metrics)
+worker/             event consumer (Valkey stream, consumer group)
 app/prompt.txt      system prompt of the assistant
 web/index.html      small chat UI served at /
 db/init.sql         pgvector schema
@@ -90,8 +95,9 @@ tests/              unit tests (pytest)
 monitoring/         Prometheus config, Grafana datasource and dashboard
 docker-compose.yml  local stack
 docker-stack.yml    Docker Swarm stack
-scripts/            deploy-swarm.sh
-.github/workflows/  CI: tests, image build, push to GHCR
+deploy/             Cloudflare Tunnel stack files (named or quick link)
+scripts/            deploy-swarm.sh, azure-create.sh, setup-free-vm.sh, tunnel-url.sh
+.github/workflows/  ci (tests, image for Intel + ARM) and deploy (to your swarm over SSH)
 docs/               architecture, build plan, operations, security, evaluation
 ```
 
@@ -132,6 +138,8 @@ Docker · Kubernetes · vLLM · Elasticsearch · PostgreSQL · pgvector · OpenT
 | `DATABASE_URL` | PostgreSQL with pgvector | in-memory store if empty |
 | `STRICT_GROUNDING` | refuse when nothing relevant is retrieved | `true` |
 | `DOCS_TOKEN` | token for `POST /documents` | empty = endpoint off |
+| `SEARCH_URL` | OpenSearch / Elasticsearch URI (e.g. Aiven for OpenSearch) for `/search` | empty = vector store |
+| `STREAM_URL` | Valkey / Redis URI (e.g. Aiven for Valkey) for events, read by `worker/` | empty = events off |
 
 ## Copyright
 
