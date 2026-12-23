@@ -3,7 +3,10 @@
 # Needs these repository secrets (Settings > Secrets and variables > Actions):
 #   SWARM_HOST, SWARM_USER, SWARM_SSH_KEY (private key), LLM_API_KEY, GRAFANA_PASSWORD, and POSTGRES_PASSWORD or EXTERNAL_DATABASE_URL
 #   optional: CLOUDFLARE_TUNNEL_TOKEN (fixed link), LLM_BASE_URL, LLM_MODEL, SEARCH_URL (Aiven OpenSearch), STREAM_URL (Aiven Valkey),
-#             DOCS_TOKEN (your own value, used by make seed / POST /documents)
+#             DATABASE_ADMIN_URL (the server's admin link: the project's database is then created on the first deploy),
+#             DOCS_TOKEN (your own value, used by make seed / POST /documents), PUBLIC_URL (the fixed link of a named tunnel, e.g. https://omics.example.com)
+#   set by the hub's Push to GitHub: HUB_DEPLOY_TOKEN (the server reports its public link to the hub with it), and - when the superadmin has filled
+#   in Control room -> deploy settings - all of the above, so hosting a project is: Push to GitHub, then Run workflow
 # Repository variables: SMALL_SERVER=1 for 1 GB free VMs (one API replica, no optional extras); MONITORING_REPLICAS=0 to leave out Prometheus and Grafana.
 # Only the repositories where you run this workflow are hosted; each becomes its own stack on the shared swarm.
 # Set the repository variable AUTO_DEPLOY=true to deploy after every successful ci run on main.
@@ -50,18 +53,24 @@ jobs:
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
           EXTERNAL_DATABASE_URL: ${{ secrets.EXTERNAL_DATABASE_URL }}
+          DATABASE_ADMIN_URL: ${{ secrets.DATABASE_ADMIN_URL }}
           DOCS_TOKEN: ${{ secrets.DOCS_TOKEN }}
           SEARCH_URL: ${{ secrets.SEARCH_URL }}
           STREAM_URL: ${{ secrets.STREAM_URL }}
           SMALL_SERVER: ${{ vars.SMALL_SERVER }}
           MONITORING_REPLICAS: ${{ vars.MONITORING_REPLICAS }}
+          # live link: the server reports its public link to the Agents Hub, shown under "Push to GitHub" (set up by the push)
+          HUB_URL: "https://agents-hub.zkay.workers.dev"
+          HUB_AGENT: "demo-proposal-4500391669"
+          HUB_DEPLOY_TOKEN: ${{ secrets.HUB_DEPLOY_TOKEN }}
+          PUBLIC_URL: ${{ secrets.PUBLIC_URL }}
           TUNNEL: ${{ inputs.tunnel || 'auto' }}
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # secrets go over the SSH connection as input, never on a command line
           {
-            for v in LLM_API_KEY POSTGRES_PASSWORD GRAFANA_PASSWORD CLOUDFLARE_TUNNEL_TOKEN LLM_BASE_URL LLM_MODEL EXTERNAL_DATABASE_URL DOCS_TOKEN SEARCH_URL STREAM_URL SMALL_SERVER MONITORING_REPLICAS TUNNEL; do
+            for v in LLM_API_KEY POSTGRES_PASSWORD GRAFANA_PASSWORD CLOUDFLARE_TUNNEL_TOKEN LLM_BASE_URL LLM_MODEL EXTERNAL_DATABASE_URL DATABASE_ADMIN_URL DOCS_TOKEN SEARCH_URL STREAM_URL SMALL_SERVER MONITORING_REPLICAS TUNNEL HUB_URL HUB_AGENT HUB_DEPLOY_TOKEN PUBLIC_URL; do
               [ -n "${!v}" ] && printf 'export %s=%q\n' "$v" "${!v}"
             done
             printf 'export VLLM_REPLICAS=%q\n' "${VLLM_REPLICAS:-0}"

@@ -26,6 +26,15 @@ if [ -n "$EXT" ]; then
   export DB_REPLICAS=0
   mk postgres_password "unused-external-database"
   mk database_url "$EXT"
+  # with the server's admin link (set by the hub's deploy settings), the project's own database is created on the first deploy
+  ADMIN="$(printenv DATABASE_ADMIN_URL || true)"
+  if [ -n "$ADMIN" ]; then
+    DBN="$(printf '%s' "$EXT" | sed -E 's#^[a-z]+://[^/]+/([^?]*).*#\1#')"
+    if printf '%s' "$DBN" | grep -Eq '^[A-Za-z0-9_]{1,63}$'; then
+      if docker run --rm pgvector/pgvector:pg16 psql "$ADMIN" -tAc "SELECT 1 FROM pg_database WHERE datname = '$DBN'" | grep -q 1; then echo "Database $DBN exists."
+      else echo "Creating the database $DBN..."; docker run --rm pgvector/pgvector:pg16 psql "$ADMIN" -v ON_ERROR_STOP=1 -q -c "CREATE DATABASE "$DBN"" || { echo "Could not create the database $DBN. Check DATABASE_ADMIN_URL and the server's firewall."; exit 1; }; fi
+    else echo "The database name in EXTERNAL_DATABASE_URL ($DBN) is not a plain name; skipping the automatic creation."; fi
+  fi
   echo "Preparing the managed database (pgvector table)..."
   docker run --rm -i pgvector/pgvector:pg16 psql "$EXT" -v ON_ERROR_STOP=1 -q < db/init.sql || { echo "Could not prepare the database. Check EXTERNAL_DATABASE_URL, the firewall rule and that the VECTOR extension is allowed."; exit 1; }
 else
@@ -55,6 +64,8 @@ esac
 if [ "$TUNNEL" = none ] || [ -n "$(printenv PUBLISH_PORTS || true)" ]; then EXTRA+=(-c deploy/ports.yml); echo "Publishing ports ${APP_PORT:-8000} (app), ${GRAFANA_PORT:-3000} (Grafana), ${PROMETHEUS_PORT:-9090} (Prometheus)"; fi
 docker stack deploy --with-registry-auth -c docker-stack.yml "${EXTRA[@]}" "$STACK"
 echo "Deployed stack $STACK. Check: docker stack services $STACK"
+# Tell the Agents Hub the public link (shown under its "Push to GitHub" button), now and every 5 minutes (scripts/report-link.sh)
+bash scripts/report-link.sh "$STACK" setup || true
 # Remove this project's old secrets (in-use ones are kept by Docker); give the update a moment first
 ( sleep 60; docker secret ls --format '{{.Name}}' | grep "^${STACK}_" | while read -r old; do docker secret rm "$old" >/dev/null 2>&1 || true; done ) >/dev/null 2>&1 &
 if [ "$TUNNEL" = quick ]; then

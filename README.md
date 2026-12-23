@@ -96,7 +96,7 @@ monitoring/         Prometheus config, Grafana datasource and dashboard
 docker-compose.yml  local stack
 docker-stack.yml    Docker Swarm stack
 deploy/             Cloudflare Tunnel stack files (named or quick link)
-scripts/            deploy-swarm.sh, azure-create.sh, setup-free-vm.sh, tunnel-url.sh
+scripts/            deploy-swarm.sh, azure-create.sh, setup-free-vm.sh, tunnel-url.sh, report-link.sh
 .github/workflows/  ci (tests, image for Intel + ARM) and deploy (to your swarm over SSH)
 docs/               architecture, build plan, operations, security, evaluation
 ```
