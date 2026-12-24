@@ -1,6 +1,8 @@
 # Copyright (c) 2026 Kayode Okosi. Licensed under the MIT License - see LICENSE.
 """Multi‑Omics Insight Platform - API service (proposed project, starter code)."""
+import json
 import logging
+import re
 import time
 import uuid
 from pathlib import Path
@@ -56,6 +58,26 @@ def health():
     return {"status": "ok", "documents": store.count(), "llm": bool(env("LLM_BASE_URL")), "search": search.backend(), "events": events.backend()}
 
 
+def unpack(reply: str):
+    """The prompt may ask the model for JSON {answer, chart, safety_notes}. Accept that (also inside a ```json block) or plain text,
+    and return (answer text, chart or None, safety notes or None) so the page shows words, not raw JSON."""
+    text = (reply or "").strip()
+    fenced = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, re.S)
+    if fenced:
+        text = fenced.group(1).strip()
+    if text.startswith("{"):
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return reply, None, None
+        if isinstance(data, dict) and isinstance(data.get("answer"), str):
+            notes = next((data[k] for k in ("safety_notes", "safety_note", "safety") if data.get(k)), None)
+            if isinstance(notes, list):
+                notes = " ".join(str(n) for n in notes)
+            return data["answer"], data.get("chart") or None, (str(notes) if notes else None)
+    return reply, None, None
+
+
 @app.post("/ask")
 def ask(body: AskIn):
     t0, rid = time.perf_counter(), uuid.uuid4().hex[:8]
@@ -71,10 +93,11 @@ def ask(body: AskIn):
             if STRICT and not passages:
                 raise Refusal("ungrounded", "I don't have enough information in my sources to answer that reliably.")
             answer = llm.chat(SYSTEM_PROMPT, f"Context:\n{context}\n\nQuestion: {question}\n\nAnswer using only the context and cite passages like [1].")
+        answer, chart, notes = unpack(answer)
         answer = check_output(answer, sources, STRICT and llm is not None)
         REQUESTS.labels("ask", "ok").inc()
         log.info("ask rid=%s ok sources=%d", rid, len(sources))
-        return {"answer": answer, "sources": sources, "refused": False, "request_id": rid}
+        return {"answer": answer, "chart": chart, "safety_notes": notes, "sources": sources, "refused": False, "request_id": rid}
     except Refusal as r:
         REQUESTS.labels("ask", "refused").inc()
         REFUSALS.labels(r.reason).inc()

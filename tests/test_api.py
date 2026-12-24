@@ -82,3 +82,13 @@ def test_search_and_events_use_the_services_when_set(monkeypatch):
     assert r["backend"] == "opensearch" and r["results"][0]["id"] == "a"
     assert ("put", f"/{search.INDEX}/_doc/d1") in calls and any(x[0] == "xadd" and x[2] == "document.added" for x in calls)
     assert c.get("/health").json()["events"] == "valkey-stream"
+
+
+def test_json_reply_is_unpacked(monkeypatch):
+    class Fake:
+        def chat(self, system, user):
+            return '```json\n{"answer": "Plain words [1].", "chart": null, "safety_notes": "Not medical advice."}\n```'
+
+    monkeypatch.setattr(main, "get_llm", lambda: Fake())
+    body = client().post("/ask", json={"question": "Multi‑Omics Insight Platform"}).json()
+    assert body["answer"] == "Plain words [1]." and body["safety_notes"] == "Not medical advice." and body["chart"] is None
