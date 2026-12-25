@@ -38,6 +38,16 @@ def test_answer_with_fake_llm_is_grounded(monkeypatch):
     assert r.json()["answer"] == "Grounded answer [1]" and r.json()["sources"]
 
 
+def test_json_reply_is_unpacked(monkeypatch):
+    class Fake:
+        def chat(self, system, user):
+            return '```json\n{"answer": "Plain words [1].", "chart": null, "safety_notes": "Not medical advice."}\n```'
+
+    monkeypatch.setattr(main, "get_llm", lambda: Fake())
+    body = client().post("/ask", json={"question": "Multi‑Omics Insight Platform"}).json()
+    assert body["answer"] == "Plain words [1]." and body["safety_notes"] == "Not medical advice." and body["chart"] is None
+
+
 def test_documents_need_token(monkeypatch):
     monkeypatch.setenv("DOCS_TOKEN", "secret")
     c = client()
@@ -47,7 +57,7 @@ def test_documents_need_token(monkeypatch):
 
 def test_search_falls_back_to_the_vector_store(monkeypatch):
     monkeypatch.delenv("SEARCH_URL", raising=False)
-    r = client().get("/search", params={"q": "omics data"})
+    r = client().get("/search", params={"q": "Multi‑Omics Insight Platform"})   # every project's sample documents describe the project by its title
     assert r.status_code == 200 and r.json()["backend"] == "vector-store" and r.json()["results"]
 
 
@@ -82,13 +92,3 @@ def test_search_and_events_use_the_services_when_set(monkeypatch):
     assert r["backend"] == "opensearch" and r["results"][0]["id"] == "a"
     assert ("put", f"/{search.INDEX}/_doc/d1") in calls and any(x[0] == "xadd" and x[2] == "document.added" for x in calls)
     assert c.get("/health").json()["events"] == "valkey-stream"
-
-
-def test_json_reply_is_unpacked(monkeypatch):
-    class Fake:
-        def chat(self, system, user):
-            return '```json\n{"answer": "Plain words [1].", "chart": null, "safety_notes": "Not medical advice."}\n```'
-
-    monkeypatch.setattr(main, "get_llm", lambda: Fake())
-    body = client().post("/ask", json={"question": "Multi‑Omics Insight Platform"}).json()
-    assert body["answer"] == "Plain words [1]." and body["safety_notes"] == "Not medical advice." and body["chart"] is None

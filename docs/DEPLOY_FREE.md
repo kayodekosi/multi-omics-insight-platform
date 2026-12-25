@@ -1,5 +1,7 @@
 # Free deployment - Multi‑Omics Insight Platform
 
+The short, illustrated version is in [GUIDE.md](GUIDE.md); this page is the full hosting reference.
+
 This puts the Docker Swarm stack on the internet for free: the containers run on a free server (Azure free services, Oracle Cloud or your own laptop), the database can be a managed Azure PostgreSQL, and Cloudflare (free account) gives it a public HTTPS link without opening any port.
 
 ```mermaid
@@ -58,10 +60,24 @@ The panel follows each stage (pushed, building, deploying, live) and, if a stage
 | `multi-omics-insight-platform_tunnel` | Docker Swarm on the VM | the public HTTPS link through Cloudflare |
 | database `multi_omics_insight_platform` | Azure PostgreSQL | pgvector table created on the first deploy |
 
+### Links and monitoring (private)
+
+When the project is live, the hub shows a **Links** row under its **Project code** button and in the panel: **App**, **API docs** (`/docs`), **Health check** (`/health`), **🔒 Grafana**, **🔒 Prometheus**, **GitHub** and **Build & deploy runs**.
+
+- **Who can open Grafana and Prometheus:** only the superadmin and users with the right "Proposed projects > Push to GitHub" on this project. The links appear only to them, and each opening is written to the hub's audit log.
+- **How it works:** Push & deploy gives the project a monitoring key (GitHub secret `OPS_KEY`, kept in the hub encrypted). Clicking a 🔒 link asks the hub, which checks the person's right and signs a ticket that works for 2 minutes. The app (`app/ops.py`) checks the ticket, then keeps that person signed in to `/ops/grafana/` and `/ops/prometheus/` for 8 hours. Anyone else who tries those addresses gets "Monitoring is private".
+- **No open ports:** Grafana and Prometheus have no public port and no link of their own; they are reached only through the app's public link and that check. Azure's firewall still lets in SSH only.
+- **Grafana:** opens on the dashboards (view only). The dashboard *Multi‑Omics Insight Platform - service* shows requests per second, latency, refusals and errors. To change dashboards, use **Sign in** with user `admin` and the Grafana password from the hub's deploy settings.
+- **Prometheus:** **Status > Targets** shows the app as **UP**; try the query `app_requests_total`. It keeps 7 days of data.
+- **Turn them off** (saves memory on the free server): repository variable `MONITORING_REPLICAS` = `0`, then run deploy. The 🔒 links then show "not running".
+- **New monitoring key:** Push & deploy again; the old links stop working once the new deploy finishes.
+
 ### Checks and fixes
 
 | You see | Meaning | Fix |
 |---|---|---|
+| 🔒 Grafana or Prometheus: "Monitoring is private" | The 2-minute access link expired, or the address was opened directly | Click the 🔒 link again in the hub |
+| 🔒 link: "needs a fresh Push & deploy" | The project was deployed before monitoring links existed | Push & deploy once more (adds `OPS_KEY`) |
 | Panel: "Missing in Control room > deploy settings" | A shared value is not saved | Fill it in once in the Control room |
 | Panel stops at "Building" with "tests failed" or "image failed" | ci failed | GitHub > Actions > ci > the red step |
 | "Deploy failed while connecting to the server" | Wrong `SWARM_HOST` or SSH key | Correct them in deploy settings, Push & deploy again |

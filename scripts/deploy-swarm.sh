@@ -44,6 +44,8 @@ else
 fi
 mk docs_token "$DOCS_TOKEN_VALUE"
 mk grafana_password "$GRAFANA_PASSWORD"
+# OPS_KEY (set by the Agents Hub): the hub signs monitoring links with it, so only people with the right open Grafana and Prometheus
+OPSK="$(printenv OPS_KEY || true)"; mk ops_key "${OPSK:-none}"
 # Search and events on outside services (Aiven OpenSearch / Valkey): no Elasticsearch or Kafka container then
 SEARCH="$(printenv SEARCH_URL || true)"; STREAM="$(printenv STREAM_URL || true)"
 mk search_url "${SEARCH:-none}"; mk stream_url "${STREAM:-none}"
@@ -64,7 +66,7 @@ esac
 if [ "$TUNNEL" = none ] || [ -n "$(printenv PUBLISH_PORTS || true)" ]; then EXTRA+=(-c deploy/ports.yml); echo "Publishing ports ${APP_PORT:-8000} (app), ${GRAFANA_PORT:-3000} (Grafana), ${PROMETHEUS_PORT:-9090} (Prometheus)"; fi
 docker stack deploy --with-registry-auth -c docker-stack.yml "${EXTRA[@]}" "$STACK"
 echo "Deployed stack $STACK. Check: docker stack services $STACK"
-# Tell the Agents Hub the public link (shown under its "Project code" button), now and every 5 minutes (scripts/report-link.sh)
+# Tell the Agents Hub the public link and memory, now and every 2 minutes, and carry out its Hosting buttons (scripts/report-link.sh)
 bash scripts/report-link.sh "$STACK" setup || true
 # Remove this project's old secrets (in-use ones are kept by Docker); give the update a moment first
 ( sleep 60; docker secret ls --format '{{.Name}}' | grep "^${STACK}_" | while read -r old; do docker secret rm "$old" >/dev/null 2>&1 || true; done ) >/dev/null 2>&1 &

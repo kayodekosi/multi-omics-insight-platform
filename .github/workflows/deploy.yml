@@ -67,6 +67,7 @@ jobs:
           EXTERNAL_DATABASE_URL: ${{ secrets.EXTERNAL_DATABASE_URL }}
           DATABASE_ADMIN_URL: ${{ secrets.DATABASE_ADMIN_URL }}
           DOCS_TOKEN: ${{ secrets.DOCS_TOKEN }}
+          OPS_KEY: ${{ secrets.OPS_KEY }}
           SEARCH_URL: ${{ secrets.SEARCH_URL }}
           STREAM_URL: ${{ secrets.STREAM_URL }}
           SMALL_SERVER: ${{ vars.SMALL_SERVER }}
@@ -83,7 +84,7 @@ jobs:
           set -o pipefail   # a failure on the server fails this step (the output still goes to the log)
           # secrets go over the SSH connection as input, never on a command line
           {
-            for v in LLM_API_KEY POSTGRES_PASSWORD GRAFANA_PASSWORD CLOUDFLARE_TUNNEL_TOKEN LLM_BASE_URL LLM_MODEL EXTERNAL_DATABASE_URL DATABASE_ADMIN_URL DOCS_TOKEN SEARCH_URL STREAM_URL SMALL_SERVER MONITORING_REPLICAS TUNNEL HUB_URL HUB_AGENT HUB_DEPLOY_TOKEN PUBLIC_URL; do
+            for v in LLM_API_KEY POSTGRES_PASSWORD GRAFANA_PASSWORD CLOUDFLARE_TUNNEL_TOKEN LLM_BASE_URL LLM_MODEL EXTERNAL_DATABASE_URL DATABASE_ADMIN_URL DOCS_TOKEN OPS_KEY SEARCH_URL STREAM_URL SMALL_SERVER MONITORING_REPLICAS TUNNEL HUB_URL HUB_AGENT HUB_DEPLOY_TOKEN PUBLIC_URL; do
               [ -n "${!v}" ] && printf 'export %s=%q\n' "$v" "${!v}"
             done
             printf 'export VLLM_REPLICAS=%q\n' "${VLLM_REPLICAS:-0}"

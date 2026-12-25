@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from .config import env, flag
 from .guardrails import Refusal, check_input, check_output, redact
 from .llm import LLMClient
-from . import events, search
+from . import events, ops, search
 from .retrieval import make_store
 
 log = logging.getLogger("app")
@@ -27,6 +27,7 @@ STRICT = flag("STRICT_GROUNDING", True)
 
 app = FastAPI(title="Multi‑Omics Insight Platform", version="0.1.0", description="Turn complex biology data into clear, AI‑driven answers.")
 app.mount("/metrics", make_asgi_app())
+app.include_router(ops.router)   # /ops/grafana/, /ops/prometheus/: only with a ticket from the Agents Hub (app/ops.py)
 REQUESTS = Counter("app_requests_total", "Requests by endpoint and outcome", ["endpoint", "outcome"])
 LATENCY = Histogram("app_request_seconds", "Request latency in seconds", ["endpoint"])
 REFUSALS = Counter("app_refusals_total", "Guardrail refusals by reason", ["reason"])

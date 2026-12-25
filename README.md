@@ -4,6 +4,8 @@
 
 **Status: proposed project - starter code.** This repository is the foundation of a planned project. The service already runs end to end, but it is an early version: it is not a finished product and claims no users or results.
 
+**Start here: [docs/GUIDE.md](docs/GUIDE.md)** - a step-by-step guide with pictures: run it on your PC, change it, put it online, open its links and monitoring.
+
 ## What it does
 
 The platform lets scientists upload gene, protein, and patient data in one place. An LLM reads the combined data and produces plain‑language insights and visual charts. Researchers can explore patterns without writing code. The result is a single dashboard that shows what the data mean for their experiments.
